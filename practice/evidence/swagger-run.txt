@@ -1,0 +1,6 @@
+POST /api/accounts -> 201
+POST /api/sessions -> 204
+POST /api/books -> 201
+POST /api/loans -> 201
+POST /api/loans -> 409
+GET /api/books/{id} -> 200, available=0

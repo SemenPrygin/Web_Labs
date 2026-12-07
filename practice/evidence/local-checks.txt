@@ -1,0 +1,142 @@
+=== Lab 1 (8001) ===
+/ 200 text/html; charset=utf-8
+/api/time 200 application/json
+/robots.txt 200 text/plain; charset=utf-8
+/missing 404 application/json
+=== Catalog check on separate ports 18080/18443 ===
+NAME                          IMAGE                     COMMAND                  SERVICE   CREATED              STATUS                        PORTS
+web-labs-19-check-api-1       web-labs-19-check:local   "uvicorn app.main:ap…"   api       4 minutes ago        Up 4 minutes (healthy)        8000/tcp
+web-labs-19-check-db-1        postgres:16               "docker-entrypoint.s…"   db        4 minutes ago        Up 4 minutes (healthy)        5432/tcp
+web-labs-19-check-db-test-1   postgres:16               "docker-entrypoint.s…"   db-test   About a minute ago   Up About a minute (healthy)   5432/tcp
+web-labs-19-check-migrate-1   web-labs-19-check:local   "python -m app.db"       migrate   4 minutes ago        Exited (0) 4 minutes ago
+web-labs-19-check-nginx-1     web-labs-19-check-nginx   "/docker-entrypoint.…"   nginx     4 minutes ago        Up 4 minutes                  127.0.0.1:18080->80/tcp, 127.0.0.1:18443->443/tcp
+HTTP/1.1 308 Permanent Redirect
+Server: nginx
+Date: Mon, 07 Dec 2026 01:27:25 GMT
+Content-Type: text/html
+Content-Length: 164
+Connection: keep-alive
+Location: https://localhost:18443/
+
+HTTP/1.1 200 OK
+Server: nginx
+Date: Mon, 07 Dec 2026 01:27:25 GMT
+Content-Type: text/css
+Content-Length: 261
+Last-Modified: Sun, 06 Dec 2026 22:21:51 GMT
+Connection: keep-alive
+ETag: "6b15dfff-105"
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Referrer-Policy: same-origin
+Accept-Ranges: bytes
+
+Origin https://localhost:18443
+HTTP/1.1 200 OK
+Server: nginx
+Date: Mon, 07 Dec 2026 01:27:25 GMT
+Content-Type: text/plain; charset=utf-8
+Content-Length: 2
+Connection: keep-alive
+vary: Origin
+access-control-allow-methods: GET, POST, PUT, DELETE
+access-control-max-age: 600
+access-control-allow-headers: Accept, Accept-Language, Content-Language, Content-Type
+access-control-allow-credentials: true
+access-control-allow-origin: https://localhost:18443
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Referrer-Policy: same-origin
+
+Origin https://example.com
+HTTP/1.1 400 Bad Request
+Server: nginx
+Date: Mon, 07 Dec 2026 01:27:25 GMT
+Content-Type: text/plain; charset=utf-8
+Content-Length: 22
+Connection: keep-alive
+vary: Origin
+access-control-allow-methods: GET, POST, PUT, DELETE
+access-control-max-age: 600
+access-control-allow-headers: Accept, Accept-Language, Content-Language, Content-Type
+access-control-allow-credentials: true
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Referrer-Policy: same-origin
+
+=== One failing request and correlated logs ===
+HTTP/1.1 422 Unprocessable Entity
+Server: nginx
+Date: Mon, 07 Dec 2026 01:27:25 GMT
+Content-Type: application/json
+Content-Length: 221
+Connection: keep-alive
+x-request-id: 9c7348f1d3c84e1faa5e677f05f41516
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Referrer-Policy: same-origin
+
+{"code":"validation_error","message":"Проверьте поля запроса","request_id":"9c7348f1d3c84e1faa5e677f05f41516","fields":[{"field":"path.book_id","message":"Input should be greater than or equal to 1"}]}
+nginx-1  | 172.23.0.1 "GET /api/books/0" 422 request_id=9c7348f1d3c84e1faa5e677f05f41516
+api-1    | INFO library request_id=9c7348f1d3c84e1faa5e677f05f41516 GET /api/books/0 status=422 ms=0.8
+=== PostgreSQL tables ===
+           List of relations
+ Schema |    Name    | Type  |  Owner
+--------+------------+-------+---------
+ public | accounts   | table | library
+ public | books      | table | library
+ public | loans      | table | library
+ public | migrations | table | library
+ public | sessions   | table | library
+(5 rows)
+
+=== EXPLAIN (ANALYZE, BUFFERS) ===
+BEGIN
+CREATE TABLE
+INSERT 0 20000
+ANALYZE
+ stage
+--------
+ BEFORE
+(1 row)
+
+                                                       QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=359.86..359.89 rows=10 width=12) (actual time=0.663..0.665 rows=10 loops=1)
+   Buffers: local hit=109
+   ->  Sort  (cost=359.86..359.96 rows=40 width=12) (actual time=0.662..0.663 rows=10 loops=1)
+         Sort Key: borrowed_at DESC, id DESC
+         Sort Method: top-N heapsort  Memory: 25kB
+         Buffers: local hit=109
+         ->  Seq Scan on loans_explain  (cost=0.00..359.00 rows=40 width=12) (actual time=0.006..0.655 rows=40 loops=1)
+               Filter: (account_id = 42)
+               Rows Removed by Filter: 19960
+               Buffers: local hit=109
+ Planning:
+   Buffers: shared hit=33, local hit=1
+ Planning Time: 0.090 ms
+ Execution Time: 0.683 ms
+(14 rows)
+
+CREATE INDEX
+ANALYZE
+ stage
+-------
+ AFTER
+(1 row)
+
+                                                                          QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..35.45 rows=10 width=12) (actual time=0.059..0.066 rows=10 loops=1)
+   Buffers: local hit=10 read=2
+   ->  Index Only Scan using loans_explain_account_date_idx on loans_explain  (cost=0.29..140.93 rows=40 width=12) (actual time=0.058..0.064 rows=10 loops=1)
+         Index Cond: (account_id = 42)
+         Heap Fetches: 10
+         Buffers: local hit=10 read=2
+ Planning:
+   Buffers: shared hit=11, local read=1
+ Planning Time: 0.157 ms
+ Execution Time: 0.140 ms
+(10 rows)
+
+ROLLBACK

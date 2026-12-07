@@ -1,0 +1,4 @@
+Readers: 100. Loans: 500.
+Separate queries: 101, 11.54 ms
+JOIN: 1 query, 0.68 ms
+Both results match.

@@ -1,0 +1,21 @@
+...................                                                      [100%]
+=============================== warnings summary ===============================
+../usr/local/lib/python3.12/site-packages/starlette/testclient.py:40
+  /usr/local/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+19 passed, 1 warning in 3.97s
+Name                Stmts   Miss  Cover   Missing
+-------------------------------------------------
+app/__init__.py         0      0   100%
+app/config.py           5      0   100%
+app/db.py              19      1    95%   29
+app/errors.py           5      0   100%
+app/main.py           130      0   100%
+app/models.py          36      0   100%
+app/repository.py      82      2    98%   81, 91
+app/security.py        14      0   100%
+app/service.py         65      1    98%   70
+-------------------------------------------------
+TOTAL                 356      4    99%

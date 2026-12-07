@@ -1,0 +1,94 @@
+# общие настройки для api и миграций
+x-app: &app
+  image: web-labs-api:local
+  build:
+    context: .
+    target: api
+  environment:
+    PGHOST: db
+    PGDATABASE: library
+    PGUSER: library
+    PGPASSWORD: ${DB_PASSWORD:-library_demo_password}
+    DATABASE_URL: ""
+    COOKIE_SECURE: "true"
+    CORS_ORIGINS: ${CORS_ORIGINS:-https://localhost:8443}
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: library
+      POSTGRES_USER: library
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-library_demo_password}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "library", "-d", "library"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  # разово создаем таблицы, api ждет успешного окончания
+  migrate:
+    <<: *app
+    command: ["python", "-m", "app.db"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2).close()"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  nginx:
+    build: ./nginx
+    environment:
+      LAB_HOST: ${LAB_HOST:-localhost}
+      LAB_HTTPS_AUTHORITY: ${LAB_HTTPS_AUTHORITY:-localhost:8443}
+    ports:
+      - "127.0.0.1:8080:80"
+      - "127.0.0.1:8443:443"
+    volumes:
+      - tls_data:/etc/nginx/tls
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # отдельная база, чтобы тесты могли чистить свои таблицы
+  db-test:
+    profiles: [test]
+    image: postgres:16
+    environment:
+      POSTGRES_DB: library_test
+      POSTGRES_USER: library_test
+      POSTGRES_PASSWORD: library_test
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "library_test", "-d", "library_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  tests:
+    profiles: [test]
+    build:
+      context: .
+      target: test
+    environment:
+      TEST_DATABASE_URL: postgresql://library_test:library_test@db-test/library_test
+    command: ["sh", "-ec", "coverage run --source=app -m pytest -q && coverage report --show-missing"]
+    depends_on:
+      db-test:
+        condition: service_healthy
+
+volumes:
+  db_data:
+  tls_data:
